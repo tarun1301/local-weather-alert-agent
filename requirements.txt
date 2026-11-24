@@ -1,0 +1,4 @@
+ollama
+mcp[cli]<2
+google-api-python-client
+google-auth-oauthlib
