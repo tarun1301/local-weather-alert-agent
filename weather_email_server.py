@@ -12,7 +12,6 @@ from mcp.server.fastmcp import FastMCP
 mcp = FastMCP("weather-email")
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOKEN = os.path.join(HERE, "token.json")
-SCOPES = ["https://www.googleapis.com/auth/gmail.send"]
 
 WEATHER_CODES = {0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast",
                  45: "fog", 48: "fog", 51: "light drizzle", 53: "drizzle", 55: "heavy drizzle",
@@ -26,7 +25,7 @@ def _get_json(url, params):
         return json.loads(r.read().decode())
 
 def _gmail():
-    creds = Credentials.from_authorized_user_file(TOKEN, SCOPES)
+    creds = Credentials.from_authorized_user_file(TOKEN)
     if not creds.valid and creds.expired and creds.refresh_token:
         creds.refresh(Request())
         with open(TOKEN, "w") as f:
