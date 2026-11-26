@@ -33,9 +33,10 @@ def _gmail():
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 @mcp.tool()
-def get_weather(city: str, day: str = "today") -> str:
-    """Get the weather forecast for a city for 'today' or 'tomorrow',
-    and whether users need an umbrella (rain or strong sun)."""
+def get_weather(city: str, day: str = "today", date: str = "") -> str:
+    """Get the weather forecast for a city for 'today' or 'tomorrow', or for a specific
+    date in YYYY-MM-DD format within the next 14 days, and whether people need an umbrella
+    (rain or strong sun)."""
     geo = _get_json("https://geocoding-api.open-meteo.com/v1/search", {"name": city, "count": 1})
     if not geo.get("results"):
         return f"Could not find a city named {city}."
@@ -43,9 +44,14 @@ def get_weather(city: str, day: str = "today") -> str:
     data = _get_json("https://api.open-meteo.com/v1/forecast", {
         "latitude": place["latitude"], "longitude": place["longitude"],
         "daily": "weather_code,temperature_2m_max,precipitation_probability_max,precipitation_sum,uv_index_max",
-        "timezone": "auto", "forecast_days": 2})
-    i = 1 if day.lower().startswith("tom") else 0
+        "timezone": "auto", "forecast_days": 16})
     d = data["daily"]
+    if date:
+        if date not in d["time"]:
+            return f"No forecast available for {place['name']} on {date}."
+        i = d["time"].index(date)
+    else:
+        i = 1 if day.lower().startswith("tom") else 0
     code = d["weather_code"][i]
     tmax = d["temperature_2m_max"][i]
     rain_prob = d["precipitation_probability_max"][i] or 0
