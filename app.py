@@ -11,6 +11,8 @@ from mcp.client.stdio import stdio_client
 from main import route, CAL_PROMPT, CAL_SERVER, OPTIONS, date_guide, pretty, tool_text
 from weather_agent import weather_agent, mcp_tools_to_ollama, MODEL, SERVER as WEATHER_SERVER
 
+MAX_HISTORY = 6  # how many earlier messages the calendar agent remembers
+
 
 def run(coro):
     return asyncio.run(coro)
@@ -26,19 +28,18 @@ def run_weather(text):
     return reply, steps
 
 
-# ---------- Calendar agent: stops before creating so the page can ask for confirmation ----------
+# ---------- Calendar agent: remembers the conversation, stops before creating ----------
 
-async def calendar_plan(user_message, max_rounds=5):
+async def calendar_plan(user_message, history=None, max_rounds=5):
     steps = []
     async with stdio_client(CAL_SERVER) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
             tools = mcp_tools_to_ollama((await session.list_tools()).tools)
             tools = [t for t in tools if t["function"]["name"] != "upcoming_events"]
-            messages = [
-                {"role": "system", "content": f"{CAL_PROMPT}\n\n{date_guide()}"},
-                {"role": "user", "content": user_message},
-            ]
+            messages = [{"role": "system", "content": f"{CAL_PROMPT}\n\n{date_guide()}"}]
+            messages += history or []
+            messages.append({"role": "user", "content": user_message})
             for _ in range(max_rounds):
                 msg = ollama.chat(model=MODEL, messages=messages, tools=tools, options=OPTIONS).message
                 if not msg.tool_calls:
@@ -129,10 +130,9 @@ st.set_page_config(page_title="Local AI Assistant")
 st.title("Local AI Assistant")
 st.caption("Weather alerts and Google Calendar events, running on a local model")
 
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-if "pending" not in st.session_state:
-    st.session_state.pending = None
+for key, default in (("messages", []), ("pending", None), ("followup", None)):
+    if key not in st.session_state:
+        st.session_state[key] = default
 
 
 def add(role, content, steps=None):
@@ -145,6 +145,7 @@ with st.sidebar:
         "- What's the weather tomorrow in Chennai?\n"
         "- Check today's weather in Chennai and alert the users if needed\n"
         "- Schedule a meeting called Team lunch tomorrow at 1 PM in Chennai with someone@gmail.com\n"
+        "- Set up a call with Ravi (then answer its question)\n"
         "- What events do I have this week?\n"
         "- Check the weather for my upcoming meetings"
     )
@@ -152,6 +153,7 @@ with st.sidebar:
     if st.button("Clear chat"):
         st.session_state.messages = []
         st.session_state.pending = None
+        st.session_state.followup = None
         st.rerun()
 
 for m in st.session_state.messages:
@@ -191,10 +193,12 @@ if pending:
                     add("assistant", "\n\n".join(f"[Status] {s}" for s in statuses),
                         [f"send_email(to={ev['attendees']})" for ev, _ in pending["alerts"]])
             st.session_state.pending = None
+            st.session_state.followup = None
             st.rerun()
         if col2.button("Cancel", use_container_width=True):
             add("assistant", "Cancelled. Nothing was created or sent.")
             st.session_state.pending = None
+            st.session_state.followup = None
             st.rerun()
 
 prompt = st.chat_input("Type a request", disabled=bool(pending))
@@ -204,14 +208,23 @@ if prompt:
         st.markdown(prompt)
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
-            agent = route(prompt)
-            steps = [f"router: {agent}"]
+            followup = st.session_state.followup
+            if followup:
+                # The assistant asked a question last time, so this message is the answer.
+                agent = followup["agent"]
+                history = followup["history"]
+                steps = [f"router: {agent} (follow-up, using conversation memory)"]
+            else:
+                agent = route(prompt)
+                history = []
+                steps = [f"router: {agent}"]
+
             if agent == "weather":
                 reply, weather_steps = run_weather(prompt)
                 result = {"reply": reply}
                 steps += weather_steps
             elif agent == "calendar":
-                result = run(calendar_plan(prompt))
+                result = run(calendar_plan(prompt, history))
                 steps += result.get("steps", [])
             elif agent == "event_weather":
                 result = run(event_weather_plan())
@@ -219,7 +232,18 @@ if prompt:
             else:
                 result = {"reply": "I can help with weather alerts and calendar events. "
                                    "Try asking about the weather or scheduling a meeting."}
+
     reply = result.get("reply") or "Here are the event details. Please confirm below."
+
+    # Conversation memory: if the calendar agent asked a question, remember this exchange
+    # so the next message is treated as the answer.
+    if agent == "calendar" and not result.get("pending") and reply.strip().endswith("?"):
+        new_history = history + [{"role": "user", "content": prompt},
+                                 {"role": "assistant", "content": reply}]
+        st.session_state.followup = {"agent": "calendar", "history": new_history[-MAX_HISTORY:]}
+    else:
+        st.session_state.followup = None
+
     add("assistant", reply, steps)
     st.session_state.pending = result.get("pending")
     st.rerun()
