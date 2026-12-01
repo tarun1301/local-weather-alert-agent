@@ -2,3 +2,5 @@ credentials.json
 token.json
 outbox.json
 __pycache__/
+sent_alerts.json
+morning_log.txt

@@ -29,10 +29,12 @@ CAL_PROMPT = (
     "ISO format like 2026-11-26T15:00. Do not calculate dates yourself: always take the date "
     "from the date list below. If the user mentions a city for the meeting, pass it as the "
     "location. If the date, time or an attendee's email address is missing, ask the user "
-    "for it in plain everyday words (for example 'What day and time should I schedule it, "
-    "and what is Ravi's email address?'). Never ask the user for ISO format, never mention "
-    "tool names and never say an event was created. Reply briefly in plain text."
+    "for it in plain everyday words, naming only the people the user mentioned (for example "
+    "'What day and time should I schedule it, and who should I invite?'). "
+    "Never ask the user for ISO format, never mention tool names and never say an event "
+    "was created. Reply briefly in plain text."
 )
+
 
 def date_guide():
     now = datetime.now()
@@ -44,11 +46,13 @@ def date_guide():
         lines.append(f"{d:%A}: {d:%Y-%m-%d}")
     return "Date list:\n" + "\n".join(lines)
 
+
 def pretty(iso_text):
     try:
         return datetime.fromisoformat(iso_text).strftime("%a %d %b %Y, %I:%M %p")
     except (TypeError, ValueError):
         return str(iso_text)
+
 
 def route(text):
     t = text.lower()
@@ -64,9 +68,11 @@ def route(text):
         return "calendar"
     return "other"
 
+
 async def tool_text(session, name, args):
     result = await session.call_tool(name, args)
     return "\n".join(c.text for c in result.content if hasattr(c, "text"))
+
 
 async def calendar_agent(user_message, max_rounds=5):
     async with stdio_client(CAL_SERVER) as (read, write):
@@ -116,6 +122,7 @@ async def calendar_agent(user_message, max_rounds=5):
             if status:
                 reply = f"{reply}\n\n[Status] {status}"
             return reply or "Sorry, I couldn't finish that request."
+
 
 async def event_weather_check(days=7):
     async with stdio_client(CAL_SERVER) as (cr, cw):
@@ -176,6 +183,7 @@ async def event_weather_check(days=7):
                         statuses.append(await tool_text(wx, "send_email",
                                                         {"to": ev["attendees"], "subject": subject, "body": body}))
                     return "[Status] " + "\n[Status] ".join(statuses)
+
 
 if __name__ == "__main__":
     print("Assistant ready (weather alerts and calendar). Type 'exit' to stop.")
